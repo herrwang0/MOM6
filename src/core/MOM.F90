@@ -3887,19 +3887,19 @@ subroutine initialize_MOM(Time, Time_init, param_file, dirs, CS, &
   endif
 
   if (associated(CS%OBC)) then
-    ! T/S reservoirs are initialized by external data, using the segment dz from the early OBC block,
+    ! Segment reservoirs are initialized by external data, using the segment dz from the early OBC block,
     ! i.e. before any legacy REMAP_AFTER_INITIALIZATION remap.  When REMAP_AFTER_INITIALIZATION=True,
     ! the correct way to is to call read_OBC_tracer_data passing h and tv, which would recalculate dz
     ! using the remapped layers. But since that is a legacy route, such fix is not deemed necessary.
-    ! BGC data are not read here.
+    ! BGC data are only used if OBC_BGC_RESERVOIR_INIT_BUG is false.
     if (.not. OBC_tres_init_bug) then
       ! OBC file -> segment%field()%buffer_dst
-      call read_OBC_tracer_data(G, GV, US, CS%OBC, Time, include_bgc=.false.)
-      ! [T/S] segment%field()%buffer_dst -> segment%tr_Reg%Tr()%tres
-      call initialize_OBC_tracer_reservoirs(CS%OBC, include_bgc=.false.)
+      call read_OBC_tracer_data(G, GV, US, CS%OBC, Time, include_bgc=.not.CS%OBC%bgc_reservoir_init_bug)
+      ! segment%field()%buffer_dst -> segment%tr_Reg%Tr()%tres
+      call initialize_OBC_tracer_reservoirs(CS%OBC, include_bgc=.not.CS%OBC%bgc_reservoir_init_bug)
     endif
 
-    ! Set OBC tracer external data for the time invariant VALUE mode
+    ! Set OBC tracer external data for the time invariant VALUE mode, which BGC data do not use
     if (.not. CS%OBC%any_needs_IO_for_data) &
       ! [T/S] segment%field()%buffer_dst -> segment%tr_Reg%Tr()%t
       call update_OBC_tracer_data(CS%OBC, include_bgc=.false.)

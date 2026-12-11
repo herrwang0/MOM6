@@ -477,6 +477,9 @@ type, public :: ocean_OBC_type
                                 !! run from the interior tracer concentrations regardless of
                                 !! properties that may be explicitly specified for the reservoir
                                 !! concentrations.
+  logical :: bgc_reservoir_init_bug !< If true, recover a bug that OBC BGC tracer reservoirs keep the
+                                !! values set by the tracer packages at initialization, even where
+                                !! external OBC data exist.
   logical :: ts_needed_bug      !< If true, recover a bug that temperature and salinity can be ignored
                                 !! even if they are registered tracers in the rest of the model.
   logical :: ignore_dt_obc_bgc  !< If true, DT_OBC_SEG_UPDATE_OBGC is ignored and all OBC segment
@@ -749,6 +752,10 @@ subroutine open_boundary_config(G, US, param_file, OBC)
                  "If true, set the OBC tracer reservoirs at the startup of a new run from the "//&
                  "interior tracer concentrations regardless of properties that may be explicitly "//&
                  "specified for the reservoir concentrations.", default=.false.)
+  call get_param(param_file, mdl, "OBC_BGC_RESERVOIR_INIT_BUG", OBC%bgc_reservoir_init_bug, &
+                 "If true, recover a bug that OBC BGC tracer reservoirs keep the values set by "//&
+                 "the tracer packages (typically from the interior) at initialization, even "//&
+                 "where external OBC data exist.", default=.true.)
   call get_param(param_file, mdl, "OBC_TEMP_SALT_NEEDED_BUG", OBC%ts_needed_bug, &
                  "If true, recover a bug that OBC temperature and salinity can be ignored "//&
                  "even if they are registered tracers in the rest of the model.", default=enable_bugs)
@@ -6677,6 +6684,7 @@ subroutine rotate_OBC_config(OBC_in, G_in, OBC, G, turns)
   OBC%om4_remap_via_sub_cells = OBC_in%om4_remap_via_sub_cells
   OBC%remappingScheme = OBC_in%remappingScheme
   OBC%reservoir_init_bug = OBC_in%reservoir_init_bug
+  OBC%bgc_reservoir_init_bug = OBC_in%bgc_reservoir_init_bug
   OBC%ts_needed_bug = OBC_in%ts_needed_bug
   OBC%exterior_OBC_bug = OBC_in%exterior_OBC_bug
   OBC%hor_index_bug = OBC_in%hor_index_bug
