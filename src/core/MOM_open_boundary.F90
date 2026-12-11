@@ -2703,8 +2703,8 @@ end subroutine load_OBC_radiation_coefs
 
 !> Load the tracer reservoirs read from a restart file from OBC%tres_x/y to the segments.
 subroutine load_OBC_tracer_reservoirs(OBC, G, restart_CS)
-  type(ocean_OBC_type), pointer    :: OBC        !< Open boundary control structure
-  type(ocean_grid_type), intent(in) :: G         !< Ocean grid structure
+  type(ocean_OBC_type),  pointer    :: OBC        !< Open boundary control structure
+  type(ocean_grid_type), intent(in) :: G          !< Ocean grid structure
   type(MOM_restart_CS),  intent(in) :: restart_CS !< MOM restart control structure
 
   ! Local variables
@@ -2777,16 +2777,15 @@ subroutine load_OBC_tracer_reservoirs(OBC, G, restart_CS)
 end subroutine load_OBC_tracer_reservoirs
 
 !> Load the thickness reservoirs read from a restart file from OBC%h_res_x/y to the segments.
-subroutine load_OBC_thickness_reservoirs(OBC, G, GV, restart_CS)
+subroutine load_OBC_thickness_reservoirs(OBC, G, restart_CS)
   type(ocean_OBC_type),    pointer    :: OBC        !< Open boundary control structure
   type(ocean_grid_type),   intent(in) :: G          !< Ocean grid structure
-  type(verticalGrid_type), intent(in) :: GV         !< The ocean's vertical grid structure
   type(MOM_restart_CS),    intent(in) :: restart_CS !< MOM restart control structure
   ! Local variables
   type(OBC_segment_type), pointer :: segment => NULL()
   logical :: read_x, read_y ! True if h_res_x/y is read from a restart file
   character(len=12) :: x_var_name, y_var_name
-  integer :: i, j, k, n
+  integer :: i, j, k, n, nz
 
   if (.not.associated(OBC)) return
 
@@ -2800,18 +2799,19 @@ subroutine load_OBC_thickness_reservoirs(OBC, G, GV, restart_CS)
   if (allocated(OBC%h_res_y)) read_y = query_initialized(y_var_name, restart_CS)
   if (.not.(read_x .or. read_y)) return
 
+  nz = OBC%ke
   do n=1,OBC%number_of_segments
     segment=>OBC%segment(n)
     if (.not. associated(segment%h_Reg)) cycle
     if (.not. allocated(segment%h_Reg%h_res)) cycle
     if (segment%is_E_or_W .and. read_x) then
       I = segment%HI%IsdB
-      do k=1,GV%ke ; do j=segment%HI%jsd,segment%HI%jed
+      do k=1,nz ; do j=segment%HI%jsd,segment%HI%jed
         segment%h_Reg%h_res(I,j,k) = segment%h_Reg%scale * OBC%h_res_x(I,j,k)
       enddo ; enddo
     elseif (segment%is_N_or_S .and. read_y) then
       J = segment%HI%JsdB
-      do k=1,GV%ke ; do i=segment%HI%isd,segment%HI%ied
+      do k=1,nz ; do i=segment%HI%isd,segment%HI%ied
         segment%h_Reg%h_res(i,J,k) = segment%h_Reg%scale * OBC%h_res_y(i,J,k)
       enddo ; enddo
     endif
@@ -4959,16 +4959,20 @@ subroutine update_OBC_tracer_data(OBC, include_bgc)
 end subroutine update_OBC_tracer_data
 
 !> Initialize tracer reservoirs that have external data to the values in buffer_dst.
-subroutine initialize_OBC_tracer_reservoirs(OBC)
-  type(ocean_OBC_type), pointer :: OBC !< Open boundary structure
+subroutine initialize_OBC_tracer_reservoirs(OBC, include_bgc)
+  type(ocean_OBC_type), pointer    :: OBC         !< Open boundary structure
+  logical, optional,    intent(in) :: include_bgc !< Initialize BGC tracer reservoirs
 
   ! Local variables
+  logical :: do_bgc ! If true, initialize BGC tracer reservoirs
   type(OBC_segment_type), pointer :: segment => NULL()
   integer :: isd, ied, jsd, jed, IsdB, IedB, JsdB, JedB
   integer :: is_seg, ie_seg, js_seg, je_seg, nz
   integer :: n, m, nt, i, j, k
 
   if (.not. associated(OBC)) return
+
+  do_bgc = .true. ; if (present(include_bgc)) do_bgc = include_bgc
 
   nz = OBC%ke
 
@@ -4988,8 +4992,8 @@ subroutine initialize_OBC_tracer_reservoirs(OBC)
     endif
 
     do m=NUM_PHYS_FIELDS-1, segment%num_fields ! F_T = NUM_PHYS_FIELDS-1 and F_S = NUM_PHYS_FIELDS
-      if ((.not. allocated(segment%field(m)%buffer_dst)) .or. &
-          (segment%field(m)%bgc_tracer .and. (.not. OBC%update_OBC_seg_data))) cycle
+      if (.not. allocated(segment%field(m)%buffer_dst)) cycle
+      if (segment%field(m)%bgc_tracer .and. (.not. do_bgc)) cycle
       nt = segment%field(m)%tr_index
       do k=1,nz ; do j=js_seg,je_seg ; do i=is_seg,ie_seg
         segment%tr_Reg%Tr(nt)%tres(i,j,k) = segment%field(m)%buffer_dst(i,j,k)

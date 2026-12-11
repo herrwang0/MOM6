@@ -3446,6 +3446,9 @@ subroutine initialize_MOM(Time, Time_init, param_file, dirs, CS, &
     ! T/S reservoirs (and in some cases, external data) are initialized by interior data.
     ! OBC_RESERVOIR_INIT_BUG means T/S reservoirs of a new run take interior values.
     ! Not applied when DIABATIC_FIRST=true.
+    ! These fills are here rather than in the late OBC block only to keep the interior T/S from
+    ! before any REMAP_AFTER_INITIALIZATION=True (legacy) remap; otherwise interior T/S are the same
+    ! in both blocks.
     OBC_tres_init_bug = CS%OBC%reservoir_init_bug .and. (.not. CS%diabatic_first) .and. new_sim
     !   Segment T/S may lack external data only with OBC_TEMP_SALT_NEEDED_BUG or a global user config,
     !   in which case they take interior values instead.  This is likely a bug or at least should be discouraged.
@@ -3458,21 +3461,6 @@ subroutine initialize_MOM(Time, Time_init, param_file, dirs, CS, &
         ! Interior T/S -> segment%tr_Reg%Tr()%tres
         call fill_temp_salt_segments(G, GV, US, CS%OBC, CS%tv, to_res=.true.)
     endif
-
-    ! T/S reservoirs are initialized by external data.
-    ! OBC file -> segment%field()%buffer_dst -> segment%tr_Reg%Tr()%tres
-    ! Note BGC data is deliberately not read/updated at initialization since OBC%update_OBC_seg_data is false.
-    if (.not. OBC_tres_init_bug) then
-      ! OBC file -> segment%field()%buffer_dst
-      call read_OBC_tracer_data(G, GV, US, CS%OBC, Time, include_bgc=.false.)
-      ! [T/S] segment%field()%buffer_dst -> segment%tr_Reg%Tr()%tres
-      call initialize_OBC_tracer_reservoirs(CS%OBC)
-    endif
-
-    ! Set OBC tracer external data for the time invariant VALUE mode
-    if (.not. CS%OBC%any_needs_IO_for_data) &
-      ! [T/S] segment%field()%buffer_dst -> segment%tr_Reg%Tr()%t
-      call update_OBC_tracer_data(CS%OBC, include_bgc=.false.)
 
     call initialize_user_OBCs(CS%tv, CS%OBC, G, GV, US, param_file, CS%tracer_Reg)
   endif
@@ -3899,12 +3887,29 @@ subroutine initialize_MOM(Time, Time_init, param_file, dirs, CS, &
   endif
 
   if (associated(CS%OBC)) then
+    ! T/S reservoirs are initialized by external data, using the segment dz from the early OBC block,
+    ! i.e. before any legacy REMAP_AFTER_INITIALIZATION remap.  When REMAP_AFTER_INITIALIZATION=True,
+    ! the correct way to is to call read_OBC_tracer_data passing h and tv, which would recalculate dz
+    ! using the remapped layers. But since that is a legacy route, such fix is not deemed necessary.
+    ! BGC data are not read here.
+    if (.not. OBC_tres_init_bug) then
+      ! OBC file -> segment%field()%buffer_dst
+      call read_OBC_tracer_data(G, GV, US, CS%OBC, Time, include_bgc=.false.)
+      ! [T/S] segment%field()%buffer_dst -> segment%tr_Reg%Tr()%tres
+      call initialize_OBC_tracer_reservoirs(CS%OBC, include_bgc=.false.)
+    endif
+
+    ! Set OBC tracer external data for the time invariant VALUE mode
+    if (.not. CS%OBC%any_needs_IO_for_data) &
+      ! [T/S] segment%field()%buffer_dst -> segment%tr_Reg%Tr()%t
+      call update_OBC_tracer_data(CS%OBC, include_bgc=.false.)
+
     ! Load the OBC radiation rates and reservoirs read from a restart file to the segments.
     ! This follows tracer_flow_control_init, which sets the BGC reservoirs.
     call open_boundary_halo_update(G, CS%OBC)
     call load_OBC_radiation_coefs(CS%OBC)
     call load_OBC_tracer_reservoirs(CS%OBC, G, restart_CSp)
-    call load_OBC_thickness_reservoirs(CS%OBC, G, GV, restart_CSp)
+    call load_OBC_thickness_reservoirs(CS%OBC, G, restart_CSp)
   endif
 
   call register_obsolete_diagnostics(param_file, CS%diag)
