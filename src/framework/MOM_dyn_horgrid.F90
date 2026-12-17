@@ -171,6 +171,9 @@ type, public :: dyn_horgrid_type
                   !!    mean thickness = max(meanSL + bathyT, 0.0).
                   !! meanSL is 2D for the consideration of a domain with spatically varying mean
                   !! height, e.g. the Great Lakes system [Z ~> m].
+  real, allocatable, dimension(:,:) :: &
+    g_scale       !< A 2-d multiplicative factor on the gravitational acceleration at tracer
+                  !! points, allocated only when gravity varies horizontally [nondim].
 
   logical :: bathymetry_at_vel  !< If true, there are separate values for the
                   !! basin depths at velocity points.  Otherwise the effects of
@@ -349,6 +352,12 @@ subroutine rotate_dyn_horgrid(G_in, G, US, turns)
   call rotate_array(G_in%areaT, turns, G%areaT)
   call rotate_array(G_in%bathyT, turns, G%bathyT)
   call rotate_array(G_in%meanSL, turns, G%meanSL)
+  if (allocated(G_in%g_scale)) then
+    if (.not.allocated(G%g_scale)) allocate(G%g_scale(G%isd:G%ied, G%jsd:G%jed), source=1.0)
+    call rotate_array(G_in%g_scale, turns, G%g_scale)
+  elseif (allocated(G%g_scale)) then
+    deallocate(G%g_scale)
+  endif
 
   call rotate_array_pair(G_in%df_dx, G_in%df_dy, turns, G%df_dx, G%df_dy)
   call rotate_array(G_in%sin_rot, turns, G%sin_rot)
@@ -555,6 +564,7 @@ subroutine destroy_dyn_horgrid(G)
   deallocate(G%porous_DminV) ; deallocate(G%porous_DmaxV) ; deallocate(G%porous_DavgV)
 
   deallocate(G%bathyT)     ; deallocate(G%meanSL)
+  if (allocated(G%g_scale)) deallocate(G%g_scale)
   deallocate(G%CoriolisBu) ; deallocate(G%Coriolis2Bu)
   deallocate(G%dF_dx)      ; deallocate(G%dF_dy)
   deallocate(G%sin_rot)    ; deallocate(G%cos_rot)

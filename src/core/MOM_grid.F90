@@ -172,6 +172,11 @@ type, public :: ocean_grid_type
                      !!    mean thickness = max(meanSL + bathyT, 0.0).
                      !! meanSL is 2D for the consideration of a domain with spatically varying mean
                      !! height, e.g. the Great Lakes system [Z ~> m].
+  ! g_scale is always heap allocated, even with STATIC_MEMORY_, so that its allocation status
+  ! can indicate whether gravity varies horizontally.
+  real, allocatable, dimension(:,:) :: &
+    g_scale          !< A 2-d multiplicative factor on the gravitational acceleration at tracer
+                     !! points, allocated only when gravity varies horizontally [nondim].
   real    :: Z_ref   !< A reference value for all geometric height fields, such as bathyT [Z ~> m].
 
   logical :: bathymetry_at_vel  !< If true, there are separate values for the
@@ -635,6 +640,7 @@ subroutine MOM_grid_end(G)
   DEALLOC_(G%dx_Cv) ; DEALLOC_(G%dy_Cu)
 
   DEALLOC_(G%bathyT)     ; DEALLOC_(G%meanSL)
+  if (allocated(G%g_scale)) deallocate(G%g_scale)
   DEALLOC_(G%CoriolisBu) ; DEALLOC_(G%Coriolis2Bu)
   DEALLOC_(G%dF_dx)      ; DEALLOC_(G%dF_dy)
   DEALLOC_(G%sin_rot)    ; DEALLOC_(G%cos_rot)

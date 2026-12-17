@@ -149,6 +149,15 @@ subroutine copy_dyngrid_to_MOM_grid(dG, oG, US)
   call pass_var(oG%areaT, oG%Domain)
   call pass_var(oG%bathyT, oG%Domain)
   call pass_var(oG%meanSL, oG%Domain)
+  if (allocated(dG%g_scale)) then
+    if (.not.allocated(oG%g_scale)) allocate(oG%g_scale(oG%isd:oG%ied, oG%jsd:oG%jed), source=1.0)
+    do j=jsd,jed ; do i=isd,ied
+      oG%g_scale(i,j) = dG%g_scale(i+ido,j+jdo)
+    enddo ; enddo
+    call pass_var(oG%g_scale, oG%Domain)
+  elseif (allocated(oG%g_scale)) then
+    deallocate(oG%g_scale)
+  endif
   call pass_var(oG%geoLonT, oG%Domain)
   call pass_var(oG%geoLatT, oG%Domain)
   call pass_vector(oG%dxT, oG%dyT, oG%Domain, To_All+Scalar_Pair, AGRID)
@@ -313,6 +322,15 @@ subroutine copy_MOM_grid_to_dyngrid(oG, dG, US)
   call pass_var(dG%areaT, dG%Domain)
   call pass_var(dG%bathyT, dG%Domain)
   call pass_var(dG%meanSL, dG%Domain)
+  if (allocated(oG%g_scale)) then
+    if (.not.allocated(dG%g_scale)) allocate(dG%g_scale(dG%isd:dG%ied, dG%jsd:dG%jed), source=1.0)
+    do j=jsd,jed ; do i=isd,ied
+      dG%g_scale(i,j) = oG%g_scale(i+ido,j+jdo)
+    enddo ; enddo
+    call pass_var(dG%g_scale, dG%Domain)
+  elseif (allocated(dG%g_scale)) then
+    deallocate(dG%g_scale)
+  endif
   call pass_var(dG%geoLonT, dG%Domain)
   call pass_var(dG%geoLatT, dG%Domain)
   call pass_vector(dG%dxT, dG%dyT, dG%Domain, To_All+Scalar_Pair, AGRID)
