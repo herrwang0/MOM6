@@ -424,6 +424,8 @@ subroutine PressureForce_Mont_Bouss(h, tv, PFu, PFv, G, GV, US, CS, p_atm, pbce,
                                      ! [Z ~> m].
   real :: e_tide_sal(SZI_(G),SZJ_(G)) ! Bottom geopotential anomaly due to harmonic self-attraction and loading
                                       ! specific to tides, in depth units [Z ~> m].
+  real :: e_geo(SZI_(G),SZJ_(G)) ! The sum of the SAL and tidal geopotential height anomalies, which
+                                 ! are not rescaled by G%g_scale [Z ~> m].
   real :: p_ref(SZI_(G))     !   The pressure used to calculate the coordinate
                              ! density [R L2 T-2 ~> Pa] (usually 2e7 Pa = 2000 dbar).
   real :: I_Rho0             ! 1/Rho0 [R-1 ~> m3 kg-1].
@@ -434,6 +436,7 @@ subroutine PressureForce_Mont_Bouss(h, tv, PFu, PFv, G, GV, US, CS, p_atm, pbce,
   logical :: use_p_atm       ! If true, use the atmospheric pressure.
   logical :: use_EOS         ! If true, density is calculated from T & S using
                              ! an equation of state.
+  logical :: var_grav        ! If true, gravity varies horizontally as G_EARTH times G%g_scale.
   logical :: is_split        ! A flag indicating whether the pressure
                              ! gradient terms are to be split into
                              ! barotropic and baroclinic pieces.
@@ -450,6 +453,7 @@ subroutine PressureForce_Mont_Bouss(h, tv, PFu, PFv, G, GV, US, CS, p_atm, pbce,
   use_p_atm = associated(p_atm)
   is_split = present(pbce)
   use_EOS = associated(tv%eqn_of_state)
+  var_grav = allocated(G%g_scale)
 
   if (.not.CS%initialized) call MOM_error(FATAL, &
        "MOM_PressureForce_Mont: Module must be initialized before it is used.")
@@ -559,6 +563,36 @@ subroutine PressureForce_Mont_Bouss(h, tv, PFu, PFv, G, GV, US, CS, p_atm, pbce,
         M(i,j,k) = M(i,j,k-1) + (rho_star(i,j,k) - rho_star(i,j,k-1)) * e(i,j,K)
       enddo ; enddo
     enddo
+  elseif (var_grav) then ! not use_EOS, with horizontally varying gravity
+    ! Every e(K) includes -e_geo, so this scales the interface heights by G%g_scale while leaving
+    ! the SAL and tidal geopotential anomalies unscaled.
+    !$OMP parallel do default(shared)
+    do j=Jsq,Jeq+1 ; do i=Isq,Ieq+1
+      e_geo(i,j) = 0.0
+    enddo ; enddo
+    if (CS%calculate_SAL) then
+      !$OMP parallel do default(shared)
+      do j=Jsq,Jeq+1 ; do i=Isq,Ieq+1
+        e_geo(i,j) = e_geo(i,j) + e_sal(i,j)
+      enddo ; enddo
+    endif
+    if (CS%tides) then
+      !$OMP parallel do default(shared)
+      do j=Jsq,Jeq+1 ; do i=Isq,Ieq+1
+        e_geo(i,j) = e_geo(i,j) + (e_tide_eq(i,j) + e_tide_sal(i,j))
+      enddo ; enddo
+    endif
+    !$OMP parallel do default(shared)
+    do j=Jsq,Jeq+1
+      do i=Isq,Ieq+1
+        M(i,j,1) = GV%g_prime(1) * ((G%g_scale(i,j) * e(i,j,1)) + ((G%g_scale(i,j) - 1.0) * e_geo(i,j)))
+        if (use_p_atm) M(i,j,1) = M(i,j,1) + p_atm(i,j) * I_Rho0
+      enddo
+      do k=2,nz ; do i=Isq,Ieq+1
+        M(i,j,k) = M(i,j,k-1) + GV%g_prime(K) * &
+                   ((G%g_scale(i,j) * e(i,j,K)) + ((G%g_scale(i,j) - 1.0) * e_geo(i,j)))
+      enddo ; enddo
+    enddo
   else ! not use_EOS
     !$OMP parallel do default(shared)
     do j=Jsq,Jeq+1
@@ -574,6 +608,13 @@ subroutine PressureForce_Mont_Bouss(h, tv, PFu, PFv, G, GV, US, CS, p_atm, pbce,
 
   if (present(pbce)) then
     call Set_pbce_Bouss(e, tv_tmp, G, GV, US, CS%Rho0, CS%GFS_scale, pbce, rho_star)
+    if (var_grav) then
+      ! The geopotential sensitivity to the free surface height scales with the local gravity.
+      !$OMP parallel do default(shared)
+      do k=1,nz ; do j=Jsq,Jeq+1 ; do i=Isq,Ieq+1
+        pbce(i,j,k) = G%g_scale(i,j) * pbce(i,j,k)
+      enddo ; enddo ; enddo
+    endif
   endif
 
 !    Calculate the pressure force. On a Cartesian grid,
@@ -920,6 +961,13 @@ subroutine PressureForce_Mont_init(Time, G, GV, US, param_file, diag, CS, SAL_CS
         'Equilibrium tides height anomaly', 'meter', conversion=US%Z_to_m)
     CS%id_e_tide_sal = register_diag_field('ocean_model', 'e_tide_sal', diag%axesT1, Time, &
         'Read-in tidal self-attraction and loading height anomaly', 'meter', conversion=US%Z_to_m)
+  endif
+
+  if (allocated(G%g_scale)) then
+    if (.not.GV%Boussinesq) call MOM_error(FATAL, "PressureForce_Mont_init: "//&
+      "Horizontally varying gravity (GRAVITY_VARIATION) requires BOUSSINESQ=True.")
+    if (use_EOS) call MOM_error(FATAL, "PressureForce_Mont_init: "//&
+      "Horizontally varying gravity (GRAVITY_VARIATION) requires USE_EOS=False.")
   endif
 
   CS%GFS_scale = 1.0

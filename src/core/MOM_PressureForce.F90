@@ -108,6 +108,8 @@ subroutine PressureForce_init(Time, G, GV, US, param_file, diag, CS, ADp, SAL_CS
                  "described in Adcroft et al., O. Mod. (2008).", default=.true.)
 
   if (CS%Analytic_FV_PGF) then
+    if (allocated(G%g_scale)) call MOM_error(FATAL, "PressureForce_init: "//&
+      "Horizontally varying gravity (GRAVITY_VARIATION) is only supported with ANALYTIC_FV_PGF=False.")
     call PressureForce_FV_init(Time, G, GV, US, param_file, diag, &
              CS%PressureForce_FV, ADp, SAL_CSp, tides_CSp)
   else
