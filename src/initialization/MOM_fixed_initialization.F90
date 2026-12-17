@@ -27,7 +27,7 @@ use MOM_shared_initialization, only : reset_face_lengths_named, reset_face_lengt
 use MOM_shared_initialization, only : read_face_length_list, set_velocity_depth_max, set_velocity_depth_min
 use MOM_shared_initialization, only : set_subgrid_topo_at_vel_from_file
 use MOM_shared_initialization, only : compute_global_grid_integrals
-use MOM_shared_initialization, only : set_meanSL_from_file
+use MOM_shared_initialization, only : set_meanSL_from_file, MOM_initialize_gravity_scale
 use MOM_unit_scaling, only : unit_scale_type
 
 use user_initialization, only : user_initialize_topography
@@ -191,11 +191,15 @@ subroutine MOM_initialize_fixed(G, US, OBC, PF)
     G%Coriolis2Bu(I,J) = G%CoriolisBu(I,J)**2
   enddo ; enddo
 
+  ! Set the optional horizontal variation of gravity.
+  call MOM_initialize_gravity_scale(G, PF)
+
   if (debug) then
     call qchksum(G%CoriolisBu, "MOM_initialize_fixed: f ", G%HI, unscale=US%s_to_T)
     call qchksum(G%Coriolis2Bu, "MOM_initialize_fixed: f2 ", G%HI, unscale=US%s_to_T**2)
     call hchksum(G%dF_dx, "MOM_initialize_fixed: dF_dx ", G%HI, unscale=US%m_to_L*US%s_to_T)
     call hchksum(G%dF_dy, "MOM_initialize_fixed: dF_dy ", G%HI, unscale=US%m_to_L*US%s_to_T)
+    if (allocated(G%g_scale)) call hchksum(G%g_scale, "MOM_initialize_fixed: g_scale ", G%HI)
   endif
 
   call initialize_grid_rotation_angle(G, PF)

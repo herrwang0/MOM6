@@ -34,6 +34,7 @@ public read_face_length_list, set_velocity_depth_max, set_velocity_depth_min
 public set_subgrid_topo_at_vel_from_file
 public compute_global_grid_integrals, write_ocean_geometry_file
 public set_meanSL_from_file
+public MOM_initialize_gravity_scale
 
 ! A note on unit descriptions in comments: MOM6 uses units that can be rescaled for dimensional
 ! consistency testing. These are noted in comments with units like Z, H, L, and T, along with
@@ -565,6 +566,75 @@ subroutine set_rotation_beta_plane(f, G, param_file, US)
 
   call callTree_leave(trim(mdl)//'()')
 end subroutine set_rotation_beta_plane
+
+!> Set up the optional horizontal variation of gravity, G%g_scale, which is
+!! allocated only if gravity varies horizontally.
+subroutine MOM_initialize_gravity_scale(G, PF)
+  type(dyn_horgrid_type), intent(inout) :: G  !< The dynamic horizontal grid
+  type(param_file_type),  intent(in)    :: PF !< Parameter file structure
+
+  character(len=40)  :: mdl = "MOM_initialize_gravity_scale" ! This subroutine's name.
+  character(len=40)  :: config
+
+  call callTree_enter(trim(mdl)//"(), MOM_shared_initialization.F90")
+  call get_param(PF, mdl, "GRAVITY_VARIATION", config, &
+                 "This specifies how the gravitational acceleration varies horizontally, as "//&
+                 "a nondimensional factor multiplying G_EARTH, which is then the global-mean "//&
+                 "gravity: \n"//&
+                 " \t NONE - Gravity is horizontally uniform.\n"//&
+                 " \t LAT_ANALYTIC - An analytic function of latitude, "//&
+                 "(1 + A sin^2(lat) + B sin^2(2 lat)) / (1 + A/3 + 8B/15), whose area-weighted "//&
+                 "mean over the sphere is 1.", &
+                 default="NONE")
+  select case (trim(uppercase(config)))
+    case ("NONE")
+    case ("LAT_ANALYTIC")
+      allocate(G%g_scale(G%isd:G%ied, G%jsd:G%jed), source=1.0)
+      call set_gravity_scale_lat(G%g_scale, G, PF)
+    case default ; call MOM_error(FATAL, "MOM_initialize_gravity_scale: "// &
+      "Unrecognized GRAVITY_VARIATION setup "//trim(config))
+  end select
+  call callTree_leave(trim(mdl)//'()')
+end subroutine MOM_initialize_gravity_scale
+
+!> Set the gravity scaling factor as an analytic function of latitude, following the
+!! form of the international gravity formula, normalized by its mean over the sphere.
+subroutine set_gravity_scale_lat(g_scale, G, PF)
+  type(dyn_horgrid_type), intent(in)  :: G  !< The dynamic horizontal grid
+  real, dimension(G%isd:G%ied,G%jsd:G%jed), &
+                          intent(out) :: g_scale !< The factor multiplying gravity [nondim]
+  type(param_file_type),  intent(in)  :: PF !< Parameter file structure
+
+  character(len=40) :: mdl = "set_gravity_scale_lat" ! This subroutine's name.
+  real :: coef_A   ! The coefficient of sin^2(lat) [nondim]
+  real :: coef_B   ! The coefficient of sin^2(2 lat) [nondim]
+  real :: I_norm   ! The inverse of the sphere-mean of the unnormalized factor [nondim]
+  real :: s1, s2   ! sin(lat) and sin(2 lat) [nondim]
+  real :: Deg_to_rad ! The conversion factor from degrees to radians [radians degree-1]
+  integer :: i, j
+
+  call callTree_enter(trim(mdl)//"(), MOM_shared_initialization.F90")
+  call get_param(PF, mdl, "GRAV_LAT_COEF_A", coef_A, &
+                 "The coefficient of sin^2(lat) in the latitudinal variation of gravity.", &
+                 units="nondim", default=0.0053024)
+  call get_param(PF, mdl, "GRAV_LAT_COEF_B", coef_B, &
+                 "The coefficient of sin^2(2 lat) in the latitudinal variation of gravity.", &
+                 units="nondim", default=-5.8e-6)
+
+  if (G%grid_unit_to_L > 0.0) call MOM_error(WARNING, "set_gravity_scale_lat: "//&
+      "GRAVITY_VARIATION=LAT_ANALYTIC is used with a grid whose latitudes may not be in degrees.")
+
+  Deg_to_rad = 4.0*atan(1.0) / 180.0
+  ! The sphere-means of sin^2(lat) and sin^2(2 lat) are 1/3 and 8/15.
+  I_norm = 1.0 / (1.0 + ((coef_A / 3.0) + (coef_B * (8.0 / 15.0))))
+
+  do j=G%jsd,G%jed ; do i=G%isd,G%ied
+    s1 = sin(Deg_to_rad * G%geoLatT(i,j)) ; s2 = sin(2.0 * (Deg_to_rad * G%geoLatT(i,j)))
+    g_scale(i,j) = (1.0 + ((coef_A * s1**2) + (coef_B * s2**2))) * I_norm
+  enddo ; enddo
+
+  call callTree_leave(trim(mdl)//'()')
+end subroutine set_gravity_scale_lat
 
 !> initialize_grid_rotation_angle initializes the arrays with the sine and
 !!   cosine of the angle between logical north on the grid and true north.
