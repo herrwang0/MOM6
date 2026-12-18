@@ -1454,6 +1454,7 @@ subroutine write_ocean_geometry_file(G, param_file, directory, US, geom_file)
     fields   ! Opaque types used by MOM_io to store variable metadata information
   type(MOM_infra_file) :: IO_handle ! The I/O handle of the fileset
   integer :: nFlds ! The number of variables in this file
+  integer :: n_g   ! The index of g_scale in vars, or 0 if it is not written
   integer :: file_threading
   integer :: geom_file_len ! geometry file name length
   logical :: multiple_files
@@ -1461,6 +1462,7 @@ subroutine write_ocean_geometry_file(G, param_file, directory, US, geom_file)
   call callTree_enter('write_ocean_geometry_file()')
 
   nFlds = 23 ; if (G%bathymetry_at_vel) nFlds = 27
+  n_g = 0 ; if (allocated(G%g_scale)) then ; nFlds = nFlds + 1 ; n_g = nFlds ; endif
 
   allocate(vars(nFlds))
   allocate(fields(nFlds))
@@ -1506,6 +1508,8 @@ subroutine write_ocean_geometry_file(G, param_file, directory, US, geom_file)
     vars(26) = var_desc("Dblock_v","m","Blocked depth at v points",'v','1','1')
     vars(27) = var_desc("Dopen_v","m","Open depth at v points",'v','1','1')
   endif
+  if (n_g > 0) &
+    vars(n_g) = var_desc("g_scale","nondim","Multiplicative factor on G_EARTH at h points",'h','1','1')
 
   if (present(geom_file)) then
     filepath = trim(directory) // trim(geom_file)
@@ -1566,6 +1570,7 @@ subroutine write_ocean_geometry_file(G, param_file, directory, US, geom_file)
     call MOM_write_field(IO_handle, fields(26), G%Domain, G%Dblock_v, unscale=US%Z_to_m)
     call MOM_write_field(IO_handle, fields(27), G%Domain, G%Dopen_v, unscale=US%Z_to_m)
   endif
+  if (n_g > 0) call MOM_write_field(IO_handle, fields(n_g), G%Domain, G%g_scale)
 
   call IO_handle%close()
 
