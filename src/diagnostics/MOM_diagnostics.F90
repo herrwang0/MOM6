@@ -2454,6 +2454,7 @@ subroutine write_static_fields(G, GV, US, tv, diag)
 
   ! Local variables
   real :: work_2d(SZI_(G),SZJ_(G))         ! A 2-d temporary work array [Z ~> m]
+  real :: g_2d(SZI_(G),SZJ_(G))            ! The local gravitational acceleration [L2 Z-1 T-2 ~> m s-2]
   integer :: id, i, j
   logical :: use_temperature
 
@@ -2551,6 +2552,18 @@ subroutine write_static_fields(G, GV, US, tv, diag)
   id = register_static_field('ocean_model', 'Coriolis', diag%axesB1, &
         'Coriolis parameter at corner (Bu) points', 's-1', interp_method='none', conversion=US%s_to_T)
   if (id > 0) call post_data(id, G%CoriolisBu, diag, .true.)
+
+  id = register_static_field('ocean_model', 'g_local', diag%axesT1, &
+        'Gravitational acceleration at tracer (T) points', 'm s-2', &
+        conversion=US%L_T_to_m_s**2*US%m_to_Z)
+  if (id > 0) then
+    if (allocated(G%g_scale)) then
+      do j=G%jsc,G%jec ; do i=G%isc,G%iec ; g_2d(i,j) = GV%g_Earth * G%g_scale(i,j) ; enddo ; enddo
+    else
+      do j=G%jsc,G%jec ; do i=G%isc,G%iec ; g_2d(i,j) = GV%g_Earth ; enddo ; enddo
+    endif
+    call post_data(id, g_2d, diag, .true.)
+  endif
 
   id = register_static_field('ocean_model', 'dxt', diag%axesT1, &
         'Delta(x) at thickness/tracer points (meter)', 'm', interp_method='none', conversion=US%L_to_m)
